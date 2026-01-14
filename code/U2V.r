@@ -54,7 +54,7 @@ revMat <- function(mat) {
 U2V <- function(U_obj) {
 ### when changing this function make sure it returns a dtCMatrix!
 ### Otherwise solve in the parent function will be very slow
-    browser()
+
     U_y <- U_obj$U[U_obj$latent, ]
     
     if (U_obj$cond.yz == "zy") {
