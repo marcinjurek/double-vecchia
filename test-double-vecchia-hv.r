@@ -10,14 +10,12 @@ Rcpp::sourceCpp("code/src/U_NZentries.cpp")
 library(gridExtra)
 library(Matrix)
 
-
 ### Simulating data for illustration
 set.seed(1988)
 spatial.dim <- 2
-n <- 100
-m <- 20
+n <- 30
+m <- 5
 locs <- matrix(c((0:(n - 1)) / (n - 1)))
-
 
 sig2 <- 1
 range <- .1
@@ -32,48 +30,95 @@ sig_y <- sig2 * Matrix::Matrix(exp(-fields::rdist(locs)/range))
 sig_z <- sig_y + diag(n) * nugget
 sig_ygz <- sig_y - sig_y %*% Matrix::solve(sig_y + Diagonal(n, nugget)) %*% sig_y
 
-
 # true latent precision
 prec_y <- Matrix::solve(sig_y)
 W <- Matrix::solve(sig_z)
 
-getV <- function(approx, M, nuggets) {
-    covmodel <- GPvecchia::getMatCov(approx, as.matrix(M))
+
+
+approx_mra <- GPvecchia::vecchia_specify(locs, m, "maxmin",
+                                         conditioning = "mra",
+                                         cond.yz = "y")
+
+getV <- function(approx, M, nuggets=NULL, factor=FALSE) {
+    if (any(is.null(nuggets))) {
+        nuggets <- rep(1e-16, nrow(approx$locs))
+    }
+    covmodel <- GPvecchia::getMatCov(approx, as.matrix(M), factor=factor)
     Uc <- GPvecchia::createU(approx, c(0, 0, 0), nuggets, covmodel = covmodel)
-    #browser()
-    #Uc <- createU(approx, covparms, nuggets, covmodel = as.matrix(M))
     lat_inds <- Uc$latent
     L_c <- Uc$U[lat_inds, lat_inds]
     return(L_c)
 }
 
-### rho-based RA vecchia - used for approximating covariance
-approx_ra <- vecchia_specify(locs, rho, cond.yz = "y",
-                             ic0 = TRUE, conditioning = "RA")
-approx_ra$U.prep$n.cores <- 1
-
-
-
-### standard vecchia
-approx_mra <- GPvecchia::vecchia_specify(locs, m, "maxmin", conditioning = "mra")
-#approx_org <- GPvecchia::vecchia_specify(locs, m)
 
 approx <- approx_mra
 o <- approx$ord
 ro <- order(o)
 cov_mra <- GPvecchia::getMatCov(approx, as.matrix(sig_y))
-L <- GPvecchia::createL(approx, cov_mra) # this is the square root of the matrix
-U <- solve(L)
+Uo <- GPvecchia::createU(approx, NULL, nuggets, covmodel=cov_mra) # this is the square root of the matrix
+Ut <- Uo$U[Uo$latent, Uo$latent]
+
+
+V <- getV(approx, prec_y)#[rev(o), rev(o)])
+V1 <- V
+V1@x <- rep(1, length(V1@x))
 
 
 
-V1 <- getV(approx, t(U) %*% U, 1/nuggets)[ro, ]
+pdf("prec-ord.pdf")
+Matrix::image(prec_y[ro, ro])
+dev.off()
 
-image(V1 %*% t(V1))
 
-V2 <- getV(approx, prec_y, 1/nuggets)[ro, ]
+U1 <- Ut
+U1@x <- rep(1, length(U1@x))
 
-image(V2 %*% t(V2))
+Lt <- Matrix::solve(Ut, sparse=TRUE)[,ro]
+L1 <- Lt
+L1@x <- rep(1, length(L1@x))
+
+pdf("U.pdf", height=12, width=12)
+Matrix::image(Ut, colorKey=FALSE)
+dev.off()
+
+pdf("V.pdf", height=12, width=12)
+Matrix::image(V, colorKey=FALSE)
+dev.off()
+
+
+pdf("VV'.pdf")
+
+Vo <- V#[ro, ro]
+Matrix::image(Vo)
+
+Matrix::image(Vo %*% t(Vo))
+
+dev.off()
+
+pdf("LL'.pdf")
+
+Matrix::image(t(Lt) %*% Lt, useAbs=FALSE)
+
+dev.off()
+
+pdf("LL' - VV'.pdf")
+Matrix::image(t(Lt) %*% Lt - V %*% t(V), useAbs=FALSE)
+dev.off()
+
+
+pdf("L.pdf", height=12, width=12)
+Matrix::image(Lt[, o], colorKey=FALSE)
+dev.off()
+
+png("U.png", height=12, width=12)
+Matrix::image(Ut)
+dev.off()
+
+
+
+
+
 
 
 
